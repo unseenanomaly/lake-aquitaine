@@ -1,7 +1,7 @@
 // Builds the park from MAP (real OpenStreetMap geometry, 1 unit = 1 metre).
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 1, .1, 1500);
-const U = { uT: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uFogC: { value: new THREE.Color() }, uFogD: { value: .0021 }, uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uPl: { value: new THREE.Vector3() }, uNight: { value: 0 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) } };
+const U = { uCd: { value: 0 }, uOv: { value: 0 }, uGr: { value: 1 }, uT: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uFogC: { value: new THREE.Color() }, uFogD: { value: .0021 }, uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uPl: { value: new THREE.Vector3() }, uNight: { value: 0 }, uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) } };
 scene.fog = new THREE.FogExp2(0xffffff, U.uFogD.value);
 
 /* ---------- terrain ---------- */
@@ -95,7 +95,7 @@ class Kit {
   }
   geo() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); return g; }
   // Split into square cells so anything off screen is skipped
-  chunks(cell = 70, mat = matVC, cast = true) {
+  chunks(cell = 110, mat = matVC, cast = true) {
     const cs = {}; for (let i = 0; i < this.p.length; i += 9) { const key = Math.floor(this.p[i] / cell) + ',' + Math.floor(this.p[i + 2] / cell), t = cs[key] ??= new Kit(); for (let j = i; j < i + 9; j++) { t.p.push(this.p[j]); t.n.push(this.n[j]); t.c.push(this.c[j]); } }
     for (const t of Object.values(cs)) { const m = t.mesh(mat, cast); m.geometry.computeBoundingSphere(); const s = m.geometry.boundingSphere; scene.add(m); m.matrixAutoUpdate = false; LODS.push({ m, cast, stat: 1, x: s.center.x, z: s.center.z, r: s.radius }); }
   }
@@ -200,13 +200,13 @@ const BUOYS = [[22, 98], [-8, 84], [-38, 104], [-62, 88], [-46, 58], [-14, 48], 
 const FLAGPOS = [];
 
 /* ---------- vegetation ---------- */
-const swayMat = (k, leafY) => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = s => { s.uniforms.uT = U.uT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec3 ip=instanceMatrix[3].xyz;float sw=${CALM ? '0.' : k + '*position.y*position.y'};transformed.x+=sin(uT*1.3+ip.x*.3+ip.z*.2+position.y*.5)*sw;transformed.z+=cos(uT*1.05+ip.z*.3)*sw*.7;\n#endif`); if (leafY !== undefined) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL=position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;' + GLNOISE).replace('#include <color_fragment>', `#include <color_fragment>\nif(vL.y>${leafY.toFixed(1)}){float lf=n2(vL.xy*7.+vL.z*5.)*.6+n2(vL.zy*13.+vL.x*6.)*.4;float ed=abs(dot(normalize(vNormal),normalize(vViewPosition)));if(ed<.45&&lf>.4+ed*.9)discard;diffuseColor.rgb*=.62+lf*.78;}`); } }; m.customProgramCacheKey = () => 'sway' + k + leafY; return m; };
+const swayMat = (k, leafY) => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = s => { s.uniforms.uT = U.uT; s.uniforms.uCd = U.uCd; s.uniforms.uOv = U.uOv; s.uniforms.uPl = U.uPl; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec3 ip=instanceMatrix[3].xyz;float sw=${CALM ? '0.' : k + '*position.y*position.y'};transformed.x+=sin(uT*1.3+ip.x*.3+ip.z*.2+position.y*.5)*sw;transformed.z+=cos(uT*1.05+ip.z*.3)*sw*.7;\n#endif`); if (leafY !== undefined) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;varying float vF;uniform float uOv,uCd;uniform vec3 uPl;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvL=position;vF=1.;\n#ifdef USE_INSTANCING\n${leafY > 0 ? 'vec2 sa=uPl.xz,sb=cameraPosition.xz-sa,sp=instanceMatrix[3].xz-sa;float sd=length(sp-sb*clamp(dot(sp,sb)/max(dot(sb,sb),.01),.2*(1.-uOv),1.));vF=smoothstep(mix(.8,3.6,uOv),mix(1.3,5.4,uOv),sd);if(uCd<.1)vF=1.;' : ''}\n#endif`); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;varying float vF;' + GLNOISE).replace('#include <color_fragment>', `#include <color_fragment>\n{float cz=vViewPosition.z,ct=min(vF,smoothstep(1.7,2.2,cz));if(ct<.99&&ct<=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))))discard;}\nif(vL.y>${leafY.toFixed(1)}){float lf=n2(vL.xy*7.+vL.z*5.)*.6+n2(vL.zy*13.+vL.x*6.)*.4;float ed=abs(dot(normalize(vNormal),normalize(vViewPosition)));if(ed<.45&&lf>.4+ed*.9)discard;diffuseColor.rgb*=.62+lf*.78;}`); } }; m.customProgramCacheKey = () => 'sway' + k + leafY; return m; };
 function instanced(geo, mat, list, cell = 110, cast = true, far) { // split into cells so off-screen trees are culled
   const cs = {}; for (const o of list) (cs[Math.floor(o.x / cell) + ',' + Math.floor(o.z / cell)] ??= []).push(o);
   for (const l of Object.values(cs)) { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((o, i) => { _m.compose(_v.set(o.x, o.y ?? hAt(o.x, o.z), o.z), _q.setFromEuler(_e.set(0, o.r || 0, 0)), _s.set(o.s, o.sy || o.s, o.s)); m.setMatrixAt(i, _m); if (o.c) m.setColorAt(i, _c.set(o.c)); }); m.castShadow = cast; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); const s = m.boundingSphere; LODS.push({ m, geo, far, cast, x: s.center.x, z: s.center.z, r: s.radius }); }
 }
-// Swap distant groups to simpler geometry and drop shadows that could never be seen
-function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) - o.r; if (o.far) o.m.geometry = d < 22 ? o.geo : o.far; o.m.castShadow = o.cast && d < 42; if (!o.cast && !o.stat) o.m.visible = d < 130; } }
+// Swap distant groups to simpler geometry
+function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) - o.r; if (o.far) o.m.geometry = d < 34 ? o.geo : o.far; if (!o.cast && !o.stat) o.m.visible = d < 130; } }
 {
   const r = rng(11);
   const build = det => { const T = [], blob = (k, x, y, z, s, sy, col) => k.add(gIco(det), col, x, y, z, s, s * sy, s, r() * 6, 0, 0, ly => .78 + .34 * (ly * .5 + .5) + (r() - .5) * .16);
@@ -225,7 +225,7 @@ function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) 
     L[ty].push({ x, z, r: r() * 6.28, s: [1, 1.15, .85][ty] * (.75 + r() * .65), sy: undefined, y: hAt(x, z) - .1, c: ty === 1 ? pines[r() * 3 | 0] : r() < .13 && ty === 0 ? fall[r() * 3 | 0] : greens[r() * 5 | 0] });
     if (ins) addSolid(x, z, ty === 2 ? .7 : .38, ty === 2 ? 1.6 : 6);
   }
-  T.forEach((g, i) => instanced(g, swayMat([.0011, .0007, .008][i], [2.4, 1.9, 0][i]), L[i], 55, true, lo[i]));
+  T.forEach((g, i) => instanced(g, swayMat([.0011, .0007, .008][i], [2.4, 1.9, 0][i]), L[i], 80, true, lo[i]));
   // the row of tall pines by the washroom, seen in photos taken from the terrace
   const row = [[-112, 121], [-106, 117.5], [-94, 137.5], [-88, 132], [-70, 141]].map(([x, z], i) => ({ x, z, s: 1.35, r: i, c: pines[i % 3], y: hAt(x, z) - .1 })); instanced(T[1], swayMat(.0007, 1.9), row); row.forEach(o => addSolid(o.x, o.z, .4, 8));
   // tall reeds around the waterline
@@ -233,17 +233,18 @@ function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) 
   const R = []; for (let i = 0; i < LAKE.length; i++) { const a = LAKE[i], b = LAKE[(i + 1) % LAKE.length], l = dist(a[0], a[1], b[0], b[1]); for (let q = 0; q < l; q += .85) { const x = lerp(a[0], b[0], q / l) + (r() - .5) * 3, z = lerp(a[1], b[1], q / l) + (r() - .5) * 3, d = lakeD(x, z); if (noise2(x * .07, z * .07 + 9) < .47 || d < -2.4 || d > 2 || dist(x, z, -55, -264) < 9 || dist(x, z, 32, 103) < 11 || lineDist(x, z, MAP.pier, true) < 1.5 || inPoly(x, z, MAP.pier) || MAP.dams.some(m => m.length < 3 && lineDist(x, z, m) < 3)) continue; R.push({ x, z, y: Math.max(hAt(x, z), -.55), s: .8 + r() * .5, r: r() * 6 }); } }
   instanced(k.geo(), swayMat(.02), R, 110, false);
 }
+let grassM;
 { // lawn blades that follow the player
   const n = COARSE ? 6000 : 13000, r = rng(3), base = [], off = []; for (let i = 0; i < 3; i++) { const a = i * 2.1, c = Math.cos(a) * .028, s = Math.sin(a) * .028, u = Math.sin(a) * .05, v = Math.cos(a) * .05; base.push(u - c, 0, v - s, u + c, 0, v + s, u * 2.4, 1, v * 2.4); } for (let i = 0; i < n; i++) off.push(r() * 34, r() * 34, r());
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(base, 3)); g.setAttribute('o', new THREE.InstancedBufferAttribute(new Float32Array(off), 3)); g.instanceCount = n;
-  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...U, hT: { value: hTex }, mT: { value: maskTex }, gT: { value: groundTex } }, vertexShader: `attribute vec3 o;uniform float uT;uniform vec3 uPl;uniform sampler2D hT,mT,gT;varying vec3 c;varying float D;${HUV}${GLNOISE}
+  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...U, hT: { value: hTex }, mT: { value: maskTex }, gT: { value: groundTex } }, vertexShader: `attribute vec3 o;uniform float uT;uniform float uGr;uniform vec3 uPl;uniform sampler2D hT,mT,gT;varying vec3 c;varying float D;${HUV}${GLNOISE}
     void main(){vec2 p=uPl.xz-17.+mod(o.xy-uPl.xz+17.,34.);vec2 t=(p-vec2(${GX}.,${GZ}.))/vec2(${(NX - 1) * ST}.,${(NZ - 1) * ST}.);float k=step(.6,texture2D(mT,t).r);vec2 hs=texture2D(hT,huv(p)).rg;float fd=length(p-uPl.xz);
-    float h=(.07+.1*o.z+.16*smoothstep(.55,.8,n2(p*.06))+.3*smoothstep(9.,2.,hs.y))*k*smoothstep(17.,9.,fd);vec3 q=vec3(p.x,hs.x-.02,p.y)+position*vec3(1.,h,1.);vec2 aw=p-uPl.xz;float pu=smoothstep(.9,.1,fd)*step(abs(uPl.y-hs.x),1.);q.xz+=position.y*(vec2(sin(uT*1.7+p.x*.5),cos(uT*1.3+p.y*.4))*.05*h*4.+normalize(aw+.001)*pu*.25);q.y-=position.y*pu*h*.5;
+    float h=(.07+.1*o.z+.16*smoothstep(.55,.8,n2(p*.06))+.3*smoothstep(9.,2.,hs.y))*k*uGr*smoothstep(17.,9.,fd);vec3 q=vec3(p.x,hs.x-.02,p.y)+position*vec3(1.,h,1.);vec2 aw=p-uPl.xz;float pu=smoothstep(.9,.1,fd)*step(abs(uPl.y-hs.x),1.);q.xz+=position.y*(vec2(sin(uT*1.7+p.x*.5),cos(uT*1.3+p.y*.4))*.05*h*4.+normalize(aw+.001)*pu*.25);q.y-=position.y*pu*h*.5;
     c=texture2D(gT,t).rgb*mix(.8,1.3,position.y)*(.9+.25*o.z);vec4 mv=viewMatrix*vec4(q,1.);D=length(mv.xyz);gl_Position=projectionMatrix*mv;}`,
     fragmentShader: `uniform vec3 uSunC,uAmb,uFogC,uSun;uniform float uFogD;varying vec3 c;varying float D;void main(){vec3 k=c*(uSunC*max(uSun.y,.0)*.42+uAmb*.75);k=mix(k,uFogC,1.-exp(-uFogD*uFogD*D*D));gl_FragColor=vec4(k,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    }` }); const me = new THREE.Mesh(g, m); me.frustumCulled = false; scene.add(me);
+    }` }); const me = new THREE.Mesh(g, m); me.frustumCulled = false; scene.add(me); grassM = me;
 }
 
 /* ---------- buildings ---------- */

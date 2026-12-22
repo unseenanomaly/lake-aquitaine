@@ -4,7 +4,13 @@ const mesh = (g, c, x, y, z, sx = 1, sy = sx, sz = sx) => { const m = new THREE.
 const capG = (r, l) => geoCache['cap' + r + l] ??= new THREE.CapsuleGeometry(r, l, 3, 8), ballG = geoCache.ball = new THREE.SphereGeometry(1, 12, 8);
 // Moving things get a soft contact shadow; the shadow map holds only still scenery, so it never has to chase them
 const blobMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: 'varying vec2 q;void main(){q=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 q;void main(){float a=smoothstep(1.,.15,length(q))*.42;gl_FragColor=vec4(.05,.08,.06,a);}' }), blobGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-function soften(g, r) { g.traverse(o => { o.castShadow = false; }); const b = new THREE.Mesh(blobGeo, blobMat); b.scale.setScalar(r); b.position.y = .05; b.renderOrder = 1; g.add(b); return b; }
+// Join the small parts of each limb into one mesh: same look, far fewer things to draw
+function fuse(g) {
+  g.children.filter(c => !c.isMesh).forEach(fuse); const ms = g.children.filter(c => c.isMesh && c.material.isMeshLambertMaterial && !c.material.vertexColors && !c.children.length); if (ms.length < 2) return; const k = new Kit(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const m of ms) { const G = m.geometry.index ? (m.geometry.userData.flat ??= m.geometry.toNonIndexed()) : m.geometry, p = G.attributes.position, n = G.attributes.normal, c = m.material.color; m.updateMatrix(); nm.getNormalMatrix(m.matrix); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrix); k.p.push(v.x, v.y, v.z); v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); k.n.push(v.x, v.y, v.z); k.c.push(c.r, c.g, c.b); } g.remove(m); }
+  const o = k.mesh(matVC, false); o.receiveShadow = false; g.add(o);
+}
+function soften(g, r) { fuse(g); g.traverse(o => { o.castShadow = false; }); const b = new THREE.Mesh(blobGeo, blobMat); b.scale.setScalar(r); b.position.y = .05; b.renderOrder = 1; g.add(b); return b; }
 function person(o) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); body.position.y = .88; const P = { body };
   const limb = (par, x, y, r, l1, l2, c1, c2, end, ec) => { const a = new THREE.Group(); a.position.set(x, y, 0); par.add(a); a.add(mesh(capG(r, l1), c1, 0, -l1 / 2 - r * .4, 0)); const b = new THREE.Group(); b.position.y = -l1 - r; a.add(b); b.add(mesh(capG(r * .86, l2), c2, 0, -l2 / 2 - r * .3, 0)); b.add(mesh(ballG, ec, 0, -l2 - r * .9, end ? .05 : 0, end ? .075 : .06, end ? .055 : .065, end ? .14 : .055)); return [a, b]; };
@@ -62,7 +68,7 @@ function bird(x, z, duck, home = 12) { const g = goose(duck ? .62 : .95, duck); 
 [[-30, 110], [-26, 106], [10, 60], [15, 66], [-170, 40], [0, -120], [-4, -126], [20, -190], [-40, -170]].forEach(p => bird(p[0], p[1], true, 18));
 function tickBirds(dt, px, pz, pv) {
   for (const b of BIRDS) {
-    const D = dist(b.x, b.z, px, pz); b.g.visible = D < 70; if (D > 70) continue; const wet = lakeD(b.x, b.z) < -.8;
+    const D = dist(b.x, b.z, px, pz); b.g.visible = D < 55; if (D > 55) continue; const wet = lakeD(b.x, b.z) < -.8;
     if (D < 3.2 && pv > 3 && !b.flee) { b.flee = 1.6; b.duck ? Snd.quack() : Snd.honk(); b.a = Math.atan2(b.x - px, b.z - pz) + rand(-.4, .4); }
     if (b.flee > 0) { b.flee -= dt; b.v = 3.6; } else { b.flee = 0; if ((b.t -= dt) < 0) { b.t = rand(1.5, 6); b.v = Math.random() < .5 ? 0 : wet ? .6 : .5; b.a = dist(b.x, b.z, b.hx, b.hz) > b.home ? Math.atan2(b.hx - b.x, b.hz - b.z) : b.a + rand(-1.2, 1.2); } }
     const nx = b.x + Math.sin(b.a) * b.v * dt, nz = b.z + Math.cos(b.a) * b.v * dt; if (canStand(nx, nz) && (!b.duck || lakeD(nx, nz) < -1.5)) { b.x = nx; b.z = nz; } else b.a += 1.5;
@@ -84,7 +90,7 @@ npc('Walker', { skin: '#7a4e35', top: '#6b8f9c', bottom: '#544b63', hair: '#1511
 npc('Neighbour', { skin: '#edc9ab', top: '#8a9a5b', bottom: '#5a4a3a', hair: '#d8d2c6' }, 0, 0, 0, ['I have walked this loop every morning since the eighties.', 'The small weir keeps silt in the west pool so the main lake stays clean.'], 1.2);
 function tickNPC(dt, px, pz) {
   for (const n of NPCS) {
-    const D = dist(n.x, n.z, px, pz); n.g.visible = D < 85; let mv = 0;
+    const D = dist(n.x, n.z, px, pz); n.g.visible = D < 65; let mv = 0;
     if (n.route && !(D < 2.4 && n.talk > 0)) { const t = MAP.loop[n.r]; if (dist(n.x, n.z, ...t) < 1) n.r = (n.r + 1) % (MAP.loop.length - 1); const w = Math.atan2(t[0] - n.x, t[1] - n.z); n.a += angDiff(n.a, w) * Math.min(1, dt * 4); n.x += Math.sin(w) * n.route * dt; n.z += Math.cos(w) * n.route * dt; mv = n.route; } else if (D < 4) n.a += angDiff(n.a, Math.atan2(px - n.x, pz - n.z)) * Math.min(1, dt * 4);
     n.talk = Math.max(0, (n.talk || 0) - dt); if (!n.g.visible) continue; n.ph += dt * (mv ? 2.4 + mv * 1.5 : 1.6); n.g.position.set(n.x, groundAt(n.x, n.z), n.z); n.g.rotation.y = n.a; pose(n.g, mv ? 'walk' : 'idle', n.ph, clamp(mv / 6));
   }

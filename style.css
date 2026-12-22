@@ -120,3 +120,6 @@ dialog p{font-weight:400;margin:0 0 10px;max-width:64ch}
 }
 @media(max-height:480px){.playing #count,.playing #menu{display:none}#title{grid-template-columns:minmax(0,1fr) auto;padding-top:14px}#title h1{font-size:44px}#title small{margin-top:0}#touch{flex-direction:row}.touch.on #bc{right:180px;left:120px}#mini{width:92px;height:92px}#menu{display:flex}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#stats { position: fixed; left: 18px; bottom: 18px; z-index: 5; max-width: 340px; padding: 8px 12px; border-radius: 8px; background: #0c4a50; color: #fff; font-size: 14px; pointer-events: none; }
+#stats[hidden] { display: none; }
