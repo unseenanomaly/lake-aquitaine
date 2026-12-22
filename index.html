@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lake Aquitaine</title>
+<meta name="description" content="Walk, swim, fish and play around a to-scale 3D Lake Aquitaine Park in Meadowvale, Mississauga.">
+<meta name="claude:search" content="A 3D browser game set in a to-scale Lake Aquitaine Park in Meadowvale, Mississauga. Walk or swim around the lake, find golden leaves, plaques and painted turtles, and play fishing, disc golf, basketball, a buoy swim, an exercise circuit and hidden games. Works with keyboard and mouse or touch.">
+<meta name="theme-color" content="#0c4a50">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c4a50'/%3E%3Cpath d='M4 20q4-4 8 0t8 0 8 0v7H4z' fill='%23fff'/%3E%3Ccircle cx='21' cy='11' r='5' fill='%23c9371f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of Lake Aquitaine Park"></canvas>
+
+<div class="hud" id="tl">
+  <dl id="count"><div><dt>Leaves</dt><dd id="cLeaf"></dd></div><div><dt>Plaques</dt><dd id="cPlaq"></dd></div><div><dt>Turtles</dt><dd id="cTurt"></dd></div><div><dt>Total</dt><dd id="cPct"></dd></div></dl>
+  <nav id="menu" aria-label="Game menu"><button type="button" id="bMap">Map</button><button type="button" id="bJour">Journal</button><button type="button" id="bHelp">Help</button><button type="button" id="bMute">Sound on</button></nav>
+</div>
+<div class="hud" id="tr"><button type="button" id="miniB" aria-label="Open the park map"><canvas id="mini" width="296" height="296"></canvas></button><span id="clock"></span></div>
+<div class="hud" id="bc">
+  <div id="toast" role="status"></div>
+  <button type="button" id="prompt" hidden><kbd>E</kbd><span id="promptT"></span></button>
+  <div id="stam" hidden><span id="stamL">Stamina</span><div><i id="stamF"></i></div></div>
+  <section id="game" hidden aria-label="Minigame"><header><h2 id="gTitle"></h2><button type="button" id="leave">Leave</button></header><p id="gHelp"></p><div id="gScore"></div><div id="gBar" hidden><i id="gFill"></i><i id="gZone"></i><i id="gMark"></i></div><div id="gBtns"></div></section>
+</div>
+<div class="hud" id="touch"><button type="button" id="tRun" aria-pressed="false">Run</button><button type="button" id="tJump">Action</button></div>
+<div id="stick" hidden><div id="nub"></div></div>
+<div id="fade"></div>
+
+<main id="title">
+  <div><h1>Lake Aquitaine</h1><p>The real Meadowvale park, rebuilt to scale from open map data. Walk the loop, fish off the dock, swim the buoys and find what is hidden.</p></div>
+  <div><button type="button" id="start" class="main" disabled>Loading</button><div id="load" role="status">Loading the park</div></div>
+  <small>Unofficial fan project, not affiliated with the City of Mississauga. Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</small>
+</main>
+
+<dialog id="mapD" aria-labelledby="mapH"><header><h2 id="mapH">Park map</h2><button type="button" class="x">Close</button></header><div class="in"><div id="mapBox"></div><div><h3 id="mapN"></h3><p id="mapT"></p><button type="button" id="go" class="main">Go here</button><div id="mapL"></div></div></div></dialog>
+<dialog id="jourD" aria-labelledby="jPct"><header><h2 id="jPct"></h2><button type="button" class="x">Close</button></header><div id="jour"></div><div class="foot"><button type="button" id="reset">Erase progress</button></div></dialog>
+<dialog id="cardD" aria-labelledby="cardT"><header><h2 id="cardT"></h2><button type="button" class="x">Close</button></header><div class="in"><p id="cardD_"></p><p id="cardF"></p><div id="cardB"></div></div></dialog>
+<dialog id="helpD" aria-labelledby="helpH"><header><h2 id="helpH">How to play</h2><button type="button" class="x">Close</button></header><div class="in">
+  <h3>Keyboard and mouse</h3><ul><li>WASD or arrow keys to walk, Shift to run, Space to jump</li><li>Drag to look around, scroll to zoom</li><li>E to talk, read or play. M for the map, J for the journal</li><li>In minigames, Space, E or a click is the action. Escape leaves</li></ul>
+  <h3>Touch</h3><ul><li>Left side of the screen walks, right side looks around</li><li>Push the stick far out to run, or switch Run on</li><li>Tap the prompt to play. In minigames, tap or hold the screen or the Action button</li></ul>
+  <h3>What is real</h3><p>The lake, paths, buildings, boardwalk, pitches and park outline come from OpenStreetMap at true scale. Disc golf holes, five of the six exercise stations, trees, fence and every secret were placed for the game.</p>
+</div></dialog>
+
+<script>
+// Load in order, after the sign font, so canvas-drawn signs use it.
+(async () => {
+  const say = t => document.getElementById('load').textContent = t;
+  const add = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src)); document.body.append(s); });
+  let err; addEventListener('error', e => { err = err || e.message; });
+  try {
+    await Promise.race([Promise.all([document.fonts.load('800 20px Overpass'), document.fonts.load('600 20px Overpass')]), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
+    for (const [s, t] of [['lib/three.min.js', 'Loading the 3D engine'], ['js/data.js', 'Unrolling the map'], ['js/core.js', 'Checking the weather'], ['js/world.js', 'Filling the lake and planting trees'], ['js/actors.js', 'Waking the geese'], ['js/games.js', 'Setting up the games'], ['js/main.js', 'Opening the gate']]) { say(t); await new Promise(r => setTimeout(r, 30)); await add(s); if (err) throw new Error(err); }
+  } catch (e) { const c = document.createElement('canvas'); say(c.getContext('webgl2') ? 'The park could not load. Check your connection and refresh the page.' : 'This game needs WebGL 2. Turn on hardware acceleration or try another browser.'); console.error(e); }
+})();
+</script>
+</body>
+</html>
