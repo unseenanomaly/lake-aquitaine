@@ -206,7 +206,7 @@ function instanced(geo, mat, list, cell = 110, cast = true, far) { // split into
   for (const l of Object.values(cs)) { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((o, i) => { _m.compose(_v.set(o.x, o.y ?? hAt(o.x, o.z), o.z), _q.setFromEuler(_e.set(0, o.r || 0, 0)), _s.set(o.s, o.sy || o.s, o.s)); m.setMatrixAt(i, _m); if (o.c) m.setColorAt(i, _c.set(o.c)); }); m.castShadow = cast; m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); const s = m.boundingSphere; LODS.push({ m, geo, far, cast, x: s.center.x, z: s.center.z, r: s.radius }); }
 }
 // Swap distant groups to simpler geometry and drop shadows that could never be seen
-function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) - o.r; if (o.far) o.m.geometry = d < 22 ? o.geo : o.far; o.m.castShadow = o.cast && d < 30; if (!o.cast && !o.stat) o.m.visible = d < 130; } }
+function tickLOD(x, z) { for (const o of LODS) { const d = dist(x, z, o.x, o.z) - o.r; if (o.far) o.m.geometry = d < 22 ? o.geo : o.far; o.m.castShadow = o.cast && d < 42; if (!o.cast && !o.stat) o.m.visible = d < 130; } }
 {
   const r = rng(11);
   const build = det => { const T = [], blob = (k, x, y, z, s, sy, col) => k.add(gIco(det), col, x, y, z, s, s * sy, s, r() * 6, 0, 0, ly => .78 + .34 * (ly * .5 + .5) + (r() - .5) * .16);

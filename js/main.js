@@ -143,8 +143,18 @@ function tickCam(dt) {
   if (blend > 0) { blend = Math.max(0, blend - dt * 2.2); cp.lerp(from, blend * blend * (3 - 2 * blend)); } camera.position.copy(cp); camera.lookAt(look);
 }
 
+/* ---------- shadows ---------- */
+// Redraw only after real movement, aligned to whole shadow pixels, so edges stay put between redraws
+let shX = 1e9, shZ = 1e9, shH = -9; const shM = new THREE.Matrix4(), shR = V3(0, 0, 0), shU = V3(0, 0, 0), shF = V3(0, 0, 0);
+function tickShadow(x, z) {
+  if (dist(x, z, shX, shZ) < 6 && Math.abs(S.hour - shH) < .06) return; shX = x; shZ = z; shH = S.hour; tickLOD(camera.position.x, camera.position.z);
+  shM.lookAt(sun.position, sun.target.position, sun.up); shM.extractBasis(shR, shU, shF); const px = 68 / sun.shadow.mapSize.x, t = sun.target.position, off = V3(0, 0, 0);
+  for (const a of [shR, shU]) { const d = t.dot(a); off.addScaledVector(a, Math.round(d / px) * px - d); } sun.position.add(off); t.add(off); sun.shadow.needsUpdate = true;
+}
+
 /* ---------- frame ---------- */
-let last = performance.now(), slow = 0, frames = 0, acc = 0, hudT = 0, saveT = 0, lodT = 9, tickN = 0, warm = 0, dtS = .016;
+const dts = [];
+let last = performance.now(), slow = 0, frames = 0, acc = 0, hudT = 0, saveT = 0, lodT = 9, warm = 0;
 function step(dt) {
   U.uT.value += dt; const paused = started && menuOpen(); if (started && !paused) S.hour = (S.hour + dt * .014) % 24;
   if (!paused) { if (!(G && G.lock)) movePlayer(dt); else P.y = P.y; if (G) G.update(dt); if (P.mode) pose(P.g, ...P.mode); tickDucks(dt); if (started) tickPickups(dt); tickBirds(dt, P.x, P.z, started ? Math.hypot(P.v.x, P.v.z) : 0); tickNPC(dt, P.x, P.z); tickShows(dt); tickParticles(dt); }
@@ -158,7 +168,7 @@ function step(dt) {
   if ((saveT += dt) > 6 && started) { saveT = 0; if (!G && !P.swim) S.pos = [+P.x.toFixed(1), +P.z.toFixed(1)]; if (!wiped) save(); }
 }
 function frame(now) {
-  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; const d = Math.min(.05, raw); dtS = Math.abs(d - dtS) > .02 ? d : lerp(dtS, d, .2); step(dtS); if (++tickN % (LIGHT ? 5 : 2) === 0) sun.shadow.needsUpdate = true; renderer.render(scene, camera);
+  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; dts.push(Math.min(.05, raw)); if (dts.length > 10) dts.shift(); step(dts.reduce((a, b) => a + b) / dts.length); tickShadow(started ? P.x : -60, started ? P.z : 110); renderer.render(scene, camera);
   if (raw < .2 && started && (warm += raw) > 2) { acc += raw; if (++frames === 50) { const a = acc / 50; frames = acc = 0; if (a < .031 ? (slow = 0) : ++slow > 1) { slow = 0; if (ratio > .9) { ratio = Math.max(.85, ratio * .82); resize(); } else if (renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); } } } }
 }
 $('start').onclick = () => { Snd.init(); started = true; S.started = true; document.body.classList.add('on'); $('title').hidden = true; snapCam(); hud(); V.focus(); save(); if (!S.leaves.length && !Object.keys(S.medals).length) { toast(COARSE ? 'Left thumb walks, right thumb looks around. The fishing dock is straight ahead, along the boardwalk.' : 'WASD to walk, drag to look, Shift to run. The fishing dock is ahead, along the boardwalk.'); } };
