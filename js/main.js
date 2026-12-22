@@ -1,15 +1,19 @@
 // Player, camera, collectibles, interface and the frame loop.
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !COARSE, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-let ratio = Math.min(devicePixelRatio || 1, COARSE ? 1.4 : 1.75);
+// Integrated and phone graphics start on lighter settings instead of stuttering first
+const GPU = (() => { try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); return e ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch (e) { return ''; } })();
+const LIGHT = COARSE || /Intel|UHD|Iris|SwiftShader|Basic Render|Mali|Adreno/i.test(GPU);
+let ratio = Math.min(devicePixelRatio || 1, LIGHT ? 1 : 1.75);
+if (LIGHT) { renderer.shadowMap.type = THREE.PCFShadowMap; sun.shadow.mapSize.setScalar(768); }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 70 : 58; camera.updateProjectionMatrix(); ptMesh.material.uniforms.px.value = h * ratio * .9; }
 addEventListener('resize', resize); resize();
 
 /* ---------- player ---------- */
 const HERO = { skin: '#b98058', top: '#d8402a', sleeve: '#d8402a', bottom: '#2f3d4a', hair: '#2a1d16', shoe: '#f0f0ec', pack: '#0c6a70' };
-const P = { x: -107.5, z: 121, y: 1, a: 2.55, v: V3(0, 0, 0), vy: 0, air: false, swim: false, st: 1, breath: 1, beat: 0, burst: 0, ph: 0, sph: 0, amt: 0, mode: null, prop: new THREE.Group(), g: person(HERO) };
+const P = { x: -109.5, z: 113.5, y: 1, a: 2.25, v: V3(0, 0, 0), vy: 0, air: false, swim: false, st: 1, breath: 1, beat: 0, burst: 0, ph: 0, sph: 0, amt: 0, mode: null, prop: new THREE.Group(), g: person(HERO) };
 P.g.add(P.prop); scene.add(P.g); setHat(P.g.userData, S.hat);
-const cam = { yaw: 2.55, pitch: .24, d: 6, x: 0, y: 0, z: 0, idle: 9 };
+const cam = { yaw: 2.25, pitch: .24, d: 6, x: 0, y: 0, z: 0, idle: 9 };
 if (S.pos && canStand(S.pos[0], S.pos[1])) { P.x = S.pos[0]; P.z = S.pos[1]; } P.y = groundAt(P.x, P.z);
 const fitN = () => FIT.filter(f => S.medals[f]).length;
 let bumpT = 0;
@@ -150,8 +154,8 @@ function step(dt) {
   if ((saveT += dt) > 6 && started) { saveT = 0; if (!G && !P.swim) S.pos = [+P.x.toFixed(1), +P.z.toFixed(1)]; if (!wiped) save(); }
 }
 function frame(now) {
-  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; step(Math.min(.05, raw)); if (++tickN % 2) sun.shadow.needsUpdate = true; renderer.render(scene, camera);
-  if (raw < .2 && started && (warm += raw) > 4) { acc += raw; if (++frames === 50) { const a = acc / 50; frames = acc = 0; if (a < .031 ? (slow = 0) : ++slow > 1) { slow = 0; if (ratio > .9) { ratio = Math.max(.85, ratio * .82); resize(); } else if (renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); } } } }
+  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; step(Math.min(.05, raw)); if (++tickN % (LIGHT ? 5 : 2) === 0) sun.shadow.needsUpdate = true; renderer.render(scene, camera);
+  if (raw < .2 && started && (warm += raw) > 2) { acc += raw; if (++frames === 50) { const a = acc / 50; frames = acc = 0; if (a < .031 ? (slow = 0) : ++slow > 1) { slow = 0; if (ratio > .9) { ratio = Math.max(.85, ratio * .82); resize(); } else if (renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); } } } }
 }
 $('start').onclick = () => { Snd.init(); started = true; S.started = true; document.body.classList.add('on'); $('title').hidden = true; snapCam(); hud(); V.focus(); save(); if (!S.leaves.length && !Object.keys(S.medals).length) { toast(COARSE ? 'Left thumb walks, right thumb looks around. The fishing dock is straight ahead, along the boardwalk.' : 'WASD to walk, drag to look, Shift to run. The fishing dock is ahead, along the boardwalk.'); } };
 $('start').textContent = S.started ? 'Keep exploring' : 'Start exploring'; $('start').disabled = false; $('load').hidden = true; hud(); requestAnimationFrame(frame);
