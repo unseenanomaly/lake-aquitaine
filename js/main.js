@@ -130,17 +130,21 @@ const up = e => { const o = ptr.get(e.pointerId); if (!o) return; ptr.delete(e.p
 $('tJump').addEventListener('pointerdown', e => { e.preventDefault(); Snd.init(); G && (G.lock || G.id === 'swim') ? actDown() : jump(); }); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('tJump').addEventListener(t, actUp); $('tRun').onclick = () => { runLock = !runLock; $('tRun').setAttribute('aria-pressed', runLock); In.run = runLock; }; if (COARSE) document.body.classList.add('touch'); addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
 
 /* ---------- camera ---------- */
-const look = V3(0, 0, 0), cp = V3(0, 0, 0); let snap = true; const snapCam = () => snap = true;
+const look = V3(0, 0, 0), cp = V3(0, 0, 0); let snap = true, camY = 0, camD = 6, camH = 0, side = 0, blend = 0; const from = V3(0, 0, 0), ease = (r, dt) => 1 - Math.exp(-r * dt); const snapCam = () => snap = true;
 function tickCam(dt) {
-  const o = G && G.cam && G.cam(); if (o) { const k = Math.min(1, dt * 6); cp.lerp(o.p, k); cp.y = Math.max(cp.y, groundAt(cp.x, cp.z) + .5); look.lerp(o.l, Math.min(1, dt * 10)); camera.position.copy(cp); camera.lookAt(look); return; }
+  const o = G && G.cam && G.cam(); if (o) { const k = Math.min(1, dt * 6); cp.lerp(o.p, k); cp.y = Math.max(cp.y, groundAt(cp.x, cp.z) + .5); look.lerp(o.l, Math.min(1, dt * 10)); camera.position.copy(cp); camera.lookAt(look); blend = 1; from.copy(cp); return; }
   if (!started) { const t = U.uT.value * .025, r = 74; cp.set(-28 + Math.sin(t + 2.5) * r, 20, 78 + Math.cos(t + 2.5) * r * .8); camera.position.copy(cp); look.set(-38, 1.5, 88); camera.lookAt(look); return; }
-  cam.idle += dt; const spd = Math.hypot(P.v.x, P.v.z); if (cam.idle > 1.1 && spd > 1.5 && !(G && G.lock) && In.mz < .5) cam.yaw += angDiff(cam.yaw, P.a) * Math.min(1, dt * .9);
-  const lock = G && G.lock, d = (lock && P.mode && P.mode[0] === 'fish' ? 4.6 : lock && P.mode && P.mode[0][0] === 'm' ? 4 : cam.d) * (innerWidth < innerHeight ? 1.12 : 1), h = P.swim ? 1.25 : 1.55, tx = P.x + (lock ? -Math.cos(cam.yaw) * -.7 : 0), tz = P.z + (lock ? Math.sin(cam.yaw) * -.7 : 0), ty = P.y + h; let D = d, x, y, z; const c = Math.cos(cam.pitch), s = Math.sin(cam.pitch);
-  for (; D > 1.4; D -= .5) { x = tx - Math.sin(cam.yaw) * c * D; z = tz - Math.cos(cam.yaw) * c * D; if (!inBuilding(x, z)) break; } y = ty + s * D; y = Math.max(y, Math.max(groundAt(x, z), 0) + .35); const k = snap ? 1 : Math.min(1, dt * 11); snap = false; cp.set(lerp(cp.x, x, k), lerp(cp.y, y, k), lerp(cp.z, z, k)); look.set(lerp(look.x, tx, Math.max(k, .5)), lerp(look.y, ty, k), lerp(look.z, tz, Math.max(k, .5))); camera.position.copy(cp); camera.lookAt(look);
+  cam.idle += dt; const spd = Math.hypot(P.v.x, P.v.z); if (cam.idle > 1.1 && spd > 1.5 && !(G && G.lock) && In.mz < .5) cam.yaw += angDiff(cam.yaw, P.a) * ease(.8, dt);
+  const lock = G && G.lock, d = (lock && P.mode && P.mode[0] === 'fish' ? 4.6 : lock && P.mode && P.mode[0][0] === 'm' ? 4 : cam.d) * (innerWidth < innerHeight ? 1.12 : 1), h = P.swim ? 1.25 : 1.55;
+  // Horizontal position is locked to the player; only height, zoom and shoulder offset are eased, so uneven frames cannot shake the view
+  side = snap ? (lock ? .7 : 0) : lerp(side, lock ? .7 : 0, ease(6, dt)); const fx = P.x + Math.cos(cam.yaw) * side, fz = P.z - Math.sin(cam.yaw) * side; camY = snap ? P.y + h : lerp(camY, P.y + h, ease(P.air ? 5 : 7, dt));
+  const c = Math.cos(cam.pitch), s = Math.sin(cam.pitch), sx = Math.sin(cam.yaw) * c, sz = Math.cos(cam.yaw) * c; let D = d; while (D > 1.4 && inBuilding(fx - sx * D, fz - sz * D)) D -= .25; camD = snap ? D : lerp(camD, D, ease(D < camD ? 14 : 4, dt));
+  const x = fx - sx * camD, z = fz - sz * camD, want = camY + s * camD, lift = Math.max(0, Math.max(groundAt(x, z), 0) + .35 - want); camH = snap ? lift : lerp(camH, lift, ease(8, dt)); cp.set(x, want + camH, z); look.set(fx, camY, fz); snap = false;
+  if (blend > 0) { blend = Math.max(0, blend - dt * 2.2); cp.lerp(from, blend * blend * (3 - 2 * blend)); } camera.position.copy(cp); camera.lookAt(look);
 }
 
 /* ---------- frame ---------- */
-let last = performance.now(), slow = 0, frames = 0, acc = 0, hudT = 0, saveT = 0, lodT = 9, tickN = 0, warm = 0;
+let last = performance.now(), slow = 0, frames = 0, acc = 0, hudT = 0, saveT = 0, lodT = 9, tickN = 0, warm = 0, dtS = .016;
 function step(dt) {
   U.uT.value += dt; const paused = started && menuOpen(); if (started && !paused) S.hour = (S.hour + dt * .014) % 24;
   if (!paused) { if (!(G && G.lock)) movePlayer(dt); else P.y = P.y; if (G) G.update(dt); if (P.mode) pose(P.g, ...P.mode); tickDucks(dt); if (started) tickPickups(dt); tickBirds(dt, P.x, P.z, started ? Math.hypot(P.v.x, P.v.z) : 0); tickNPC(dt, P.x, P.z); tickShows(dt); tickParticles(dt); }
@@ -154,7 +158,7 @@ function step(dt) {
   if ((saveT += dt) > 6 && started) { saveT = 0; if (!G && !P.swim) S.pos = [+P.x.toFixed(1), +P.z.toFixed(1)]; if (!wiped) save(); }
 }
 function frame(now) {
-  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; step(Math.min(.05, raw)); if (++tickN % (LIGHT ? 5 : 2) === 0) sun.shadow.needsUpdate = true; renderer.render(scene, camera);
+  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; const d = Math.min(.05, raw); dtS = Math.abs(d - dtS) > .02 ? d : lerp(dtS, d, .2); step(dtS); if (++tickN % (LIGHT ? 5 : 2) === 0) sun.shadow.needsUpdate = true; renderer.render(scene, camera);
   if (raw < .2 && started && (warm += raw) > 2) { acc += raw; if (++frames === 50) { const a = acc / 50; frames = acc = 0; if (a < .031 ? (slow = 0) : ++slow > 1) { slow = 0; if (ratio > .9) { ratio = Math.max(.85, ratio * .82); resize(); } else if (renderer.shadowMap.enabled) { renderer.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); } } } }
 }
 $('start').onclick = () => { Snd.init(); started = true; S.started = true; document.body.classList.add('on'); $('title').hidden = true; snapCam(); hud(); V.focus(); save(); if (!S.leaves.length && !Object.keys(S.medals).length) { toast(COARSE ? 'Left thumb walks, right thumb looks around. The fishing dock is straight ahead, along the boardwalk.' : 'WASD to walk, drag to look, Shift to run. The fishing dock is ahead, along the boardwalk.'); } };
